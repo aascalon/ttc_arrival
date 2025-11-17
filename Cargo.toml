@@ -1,0 +1,94 @@
+[package]
+edition      = "2024"
+name         = "get_req_test"
+rust-version = "1.88"
+version      = "0.1.0"
+
+[[bin]]
+name = "get_req_test"
+path = "./src/bin/main.rs"
+
+[dependencies]
+esp-hal = { version = "=1.0.0-rc.0", features = ["defmt", "esp32c3", "unstable"], optional = true }
+
+# esp-rtos = { version = "0.2.0", features = [
+#   "defmt",
+#   "embassy",
+#   "esp-alloc",
+#   "esp-radio",
+#   "esp32c3",
+# ] }
+
+defmt                  = "1.0.1"
+esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32c3"] }
+
+embassy-net = { version = "0.7.1", features = [
+  "defmt",
+  "dhcpv4",
+  "medium-ethernet",
+  "tcp",
+  "udp",
+  "dns",
+] }
+esp-hal-embassy = { version = "0.8", optional = true, features = ["esp32c3"]}
+embedded-io = { version = "0.7.1", features = ["defmt"] }
+embedded-io-async = { version = "0.7.0", features = ["defmt"] }
+esp-alloc = { version = "0.8.0", features = ["defmt"] }
+esp-println = { version = "0.16.1", features = ["defmt-espflash", "esp32c3"] }
+# for more networking protocol support see https://crates.io/crates/edge-net
+embassy-executor = { version = "0.7.0", features = ["defmt", "task-arena-size-65536"] }
+embassy-time = { version = "0.5.0", features = ["defmt"] }
+esp-wifi = { version = "0.15.1", features = [
+  "defmt",
+  "esp-alloc",
+  "esp32c3",
+  "smoltcp",
+  "wifi",
+] }
+smoltcp = { version = "0.12.0", default-features = false, features = [
+  "defmt",
+  "medium-ethernet",
+  "multicast",
+  "proto-dhcpv4",
+  "proto-dns",
+  "proto-ipv4",
+  "socket-dns",
+  "socket-icmp",
+  "socket-raw",
+  "socket-tcp",
+  "socket-udp",
+  "dns-max-server-count-4"
+] }
+
+critical-section = "1.2.0"
+static_cell      = "2.1.1"
+reqwless = { git = "https://github.com/drogue-iot/reqwless.git", default-features = false, features = ["esp-mbedtls"] }
+esp-mbedtls = { git = "https://github.com/esp-rs/esp-mbedtls.git",  features = ["esp32c3"] }
+cfg-if = "1.0.4"
+esp-backtrace = { version = "0.18.1" , features = [
+  "esp32c3", 
+  "defmt", 
+  "panic-handler",
+] } 
+defmt-rtt = "1.1.0"
+
+
+[profile.dev]
+# Rust debug is too slow.
+# For debug builds always builds with some optimization
+opt-level = "s"
+
+[profile.release]
+codegen-units    = 1     # LLVM can perform better optimizations using a single thread
+debug            = 2
+debug-assertions = false
+incremental      = false
+lto              = 'fat'
+opt-level        = 's'
+overflow-checks  = false
+
+[features]
+default = ["esp-hal", "esp-hal-embassy"]
+esp-hal = ["dep:esp-hal"]
+esp-hal-embassy = ["dep:esp-hal-embassy"]
+
