@@ -5,6 +5,8 @@
     reason = "mem::forget is generally not safe to do with esp_hal types, especially those \
     holding buffers for the duration of a data transfer."
 )]
+use alloc::{borrow::ToOwned, string::String};
+use esp_println::{self as _, println};
 use defmt::info;
 use esp_backtrace as _;
 use embassy_executor::Spawner;
@@ -17,11 +19,10 @@ use embassy_time::{Duration, Timer};
 use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl};
 use esp_hal::rng::Rng;
 use esp_hal::timer::timg::TimerGroup;
-use esp_println::{self as _, println};
 use esp_wifi::wifi::{
     ClientConfiguration, Configuration, WifiController, WifiDevice, WifiEvent, WifiState, ScanConfig
 };
-use esp_mbedtls::{Tls, TlsReference, TlsTest};
+use esp_mbedtls::{Tls, TlsReference};
 use esp_wifi::{init, EspWifiController};
 use reqwless::{client::{HttpClient, TlsConfig}};
 // #[panic_handler]
@@ -51,7 +52,6 @@ const PASSWORD: &str = env!("PASSWORD");
 #[esp_hal_embassy::main]
 async fn main(spawner: Spawner) -> ! {
     // generator version: 1.0.0
-    info!("************main started*******************");
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
     // esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
@@ -62,7 +62,6 @@ async fn main(spawner: Spawner) -> ! {
     let systimer = SystemTimer::new(peripherals.SYSTIMER);
     esp_hal_embassy::init(systimer.alarm0);
 
-    let sw_int = SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
     let mut rng = Rng::new(peripherals.RNG);
     let tls = Tls::new(peripherals.SHA).expect("TLS::new with peripherals.SHA failed");
     let tls = tls.reference();
@@ -97,17 +96,15 @@ async fn main(spawner: Spawner) -> ! {
 
     spawner.spawn(connection(controller)).ok();
     spawner.spawn(net_task(runner)).ok();
-    info!("waiting for link up");
-    println!("Waiting for link to be up");
 
     wait_for_connection(&stack).await;
-    access_website(stack, tls_seed, tls).await;
-
+    let result: String = access_website(stack, tls_seed, tls).await;
+    info!("HTTP response {}", result.as_str());
     loop {}
 }
 
 async fn wait_for_connection(stack: &Stack<'_>) {
-    println!("Waiting for link to be up");
+    info!("Waiting for link to be up");
     loop {
         if stack.is_link_up() {
             break;
@@ -115,10 +112,10 @@ async fn wait_for_connection(stack: &Stack<'_>) {
         Timer::after(Duration::from_millis(500)).await;
     }
 
-    println!("Waiting to get IP address...");
+    info!("Waiting to get IP address...");
     loop {
         if let Some(config) = stack.config_v4() {
-            println!("Got IP: {}", config.address);
+            info!("Got IP: {}", config.address);
             break;
         }
         Timer::after(Duration::from_millis(500)).await;
@@ -127,8 +124,7 @@ async fn wait_for_connection(stack: &Stack<'_>) {
 
 #[embassy_executor::task]
 async fn connection(mut controller: WifiController<'static>) {
-    println!("start connection task");
-    println!("Device capabilities: {:?}", controller.capabilities());
+    info!("Device capabilities: {:?}", controller.capabilities());
     loop {
         match esp_wifi::wifi::sta_state() {
             WifiState::StaConnected => {
@@ -147,26 +143,26 @@ async fn connection(mut controller: WifiController<'static>) {
                     channel: None
                 };
             controller.set_configuration(&Configuration::Client(client_config)).unwrap();
-            println!("Starting wifi");
+            info!("Starting wifi");
             controller.start_async().await.unwrap();
-            println!("Wifi started!");
+            info!("Wifi started!");
 
-            println!("Scan");
+            info!("Scan");
             let scan_config = ScanConfig::default();
             let result = controller
                 .scan_with_config_async(scan_config)
                 .await
                 .unwrap();
             for ap in result {
-                println!("{:?}", ap);
+                info!("{:?}", ap);
             }
         }
-        println!("About to connect...");
+        info!("About to connect...");
 
         match controller.connect_async().await {
-            Ok(_) => println!("Wifi connected!"),
+            Ok(_) => info!("Wifi connected!"),
             Err(e) => {
-                println!("Failed to connect to wifi: {:?}", e);
+                info!("Failed to connect to wifi: {:?}", e);
                 Timer::after(Duration::from_millis(5000)).await
             }
         }
@@ -178,8 +174,8 @@ async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
     runner.run().await
 }
 
-async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_>)   {
-    println!("Accesssing website...");
+async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_>) -> String {
+    info!("Accesssing website...");
     let dns = DnsSocket::new(stack);
 
     let tcp_state = TcpClientState::<1, 2048, 2048>::new();
@@ -187,7 +183,7 @@ async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_
     let tcp = TcpClient::new(stack, &tcp_state);
 
     let tls: TlsConfig<'_, _, _> = TlsConfig::new(
-        reqwless::TlsVersion::Tls1_2,
+        reqwless::TlsVersion::Tls1_2, 
         reqwless::Certificates {
             ca_chain: reqwless::X509::pem(concat!(include_str!("../../certs/umoiq.pem"),"\0").as_bytes()).ok(), 
             certificate: reqwless::X509::pem(concat!(include_str!("../../certs/cert.pem"),"\0").as_bytes()).ok(), 
@@ -200,7 +196,7 @@ async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_
     let mut client = HttpClient::new_with_tls(&tcp, &dns, tls);
     
     let mut buffer = [0u8; 8192];
-    println!("forming the request!");
+    info!("Forming the request!");
     let mut http_req = client
         .request(
             reqwless::request::Method::GET,
@@ -208,12 +204,12 @@ async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_
         )
         .await
         .unwrap();
-    println!("sending the request");
+    info!("Sending the request");
     let response = http_req.send(&mut buffer).await.expect("Couldn't get a response");
 
-    println!("Got response");
+    info!("Got response");
     let res = response.body().read_to_end().await.unwrap();
 
-    let content = core::str::from_utf8(res).unwrap();
-    println!("{}", content);
+    let content = core::str::from_utf8(res).unwrap().to_owned();
+    content
 }
