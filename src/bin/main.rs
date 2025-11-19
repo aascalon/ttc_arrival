@@ -5,7 +5,9 @@
     reason = "mem::forget is generally not safe to do with esp_hal types, especially those \
     holding buffers for the duration of a data transfer."
 )]
-use alloc::{borrow::ToOwned, string::String};
+
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use esp_bootloader_esp_idf::partitions;
 use esp_println::{self as _, println};
 use defmt::info;
 use esp_backtrace as _;
@@ -25,6 +27,46 @@ use esp_wifi::wifi::{
 use esp_mbedtls::{Tls, TlsReference};
 use esp_wifi::{init, EspWifiController};
 use reqwless::{client::{HttpClient, TlsConfig}};
+
+use serde::{Deserialize};
+
+use serde_json::{from_str, Value};
+use serde_with::{OneOrMany, serde_as, formats::PreferMany};
+use smoltcp::socket::dns::QueryHandle;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MultiStopQuery {
+    predictions: Vec<Stop>,
+}
+
+#[serde_as]
+#[derive(Deserialize, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Stop {
+    route_title: String,
+
+    // some implementation of One or Many needed here 
+    #[serde_as(as = "OneOrMany<_, PreferMany>")]
+    direction: Vec<Direction>,
+
+    #[serde(default)]
+    dir_title_because_no_predictions: Option<String>,
+}
+
+#[serde_as]
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Direction {
+    #[serde_as(as = "OneOrMany<_, PreferMany>")]
+    prediction: Vec<Prediction>,
+}
+#[derive(Deserialize, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Prediction {
+    #[serde(default)]
+    minutes: String,
+}
 // #[panic_handler]
 // fn panic(_: &core::panic::PanicInfo) -> ! {
 //     loop {}
@@ -100,6 +142,22 @@ async fn main(spawner: Spawner) -> ! {
     wait_for_connection(&stack).await;
     let result: String = access_website(stack, tls_seed, tls).await;
     info!("HTTP response {}", result.as_str());
+    // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
+    // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
+    
+    // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
+    
+    let mut de = &mut serde_json::Deserializer::from_str(&result);
+    let multi_stop: Result<MultiStopQuery, _> = serde_path_to_error::deserialize(de);
+    match multi_stop {
+        Ok(_) => { /* OK */ }
+        Err(e) => {
+            let path = e.path();
+            println!("JSON parse error at {}: {}", path, e);
+            // e.g. "predictions[0].direction.prediction[2].seconds"
+        }
+    }
+    // info!("Parsed data: {:?}", multi_stop);
     loop {}
 }
 
@@ -197,10 +255,11 @@ async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_
     
     let mut buffer = [0u8; 8192];
     info!("Forming the request!");
+    // TODO: form the URL programatcally
     let mut http_req = client
         .request(
             reqwless::request::Method::GET,
-            "https://webservices.umoiq.com/service/publicJSONFeed?command=predictions&a=ttc&stopId=15633",
+            "https://webservices.umoiq.com/service/publicJSONFeed?command=predictionsForMultiStops&a=ttc&stops=501|5899&stops=501|15686&stops=29|14799&stops=29|4031&stops=929|14799&stops=929|4031",
         )
         .await
         .unwrap();
