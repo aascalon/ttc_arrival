@@ -48,6 +48,8 @@ struct Stop {
 
     // some implementation of One or Many needed here 
     #[serde_as(as = "OneOrMany<_, PreferMany>")]
+    #[serde(default)]
+    
     direction: Vec<Direction>,
 
     #[serde(default)]
@@ -150,7 +152,9 @@ async fn main(spawner: Spawner) -> ! {
     let mut de = &mut serde_json::Deserializer::from_str(&result);
     let multi_stop: Result<MultiStopQuery, _> = serde_path_to_error::deserialize(de);
     match multi_stop {
-        Ok(_) => { /* OK */ }
+        Ok(_) => {
+            println!("Prediction: {}", multi_stop.unwrap().predictions[0].direction[0].prediction[0].minutes) 
+            }
         Err(e) => {
             let path = e.path();
             println!("JSON parse error at {}: {}", path, e);
