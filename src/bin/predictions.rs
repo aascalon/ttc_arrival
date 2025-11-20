@@ -80,10 +80,10 @@ pub fn build_request_url() -> String {
     }
     url
 }
-// TODO: parse using bytes instead of strings, 
-pub fn route_predictions(query_result: String) -> Vec<(String, String)> {
+
+pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
     let mut predictions: Vec<(String, String)> = Vec::new();
-    let de = &mut serde_json::Deserializer::from_str(&query_result);
+    let de = &mut serde_json::Deserializer::from_slice(&query_result);
     let multi_stop: Result<MultiStopQuery, _> = serde_path_to_error::deserialize(de);
 
     match multi_stop {

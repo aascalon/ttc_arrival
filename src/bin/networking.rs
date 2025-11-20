@@ -1,6 +1,6 @@
 #![no_std]
 #![no_main]
-use alloc::{borrow::ToOwned, string::String};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use defmt::info;
 use embassy_net::{
     DhcpConfig, Runner, Stack, StackResources,
@@ -90,7 +90,7 @@ pub async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
     runner.run().await
 }
 
-pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_>) -> String {
+pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_>) -> Vec<u8> {
     info!("Accesssing website...");
     let dns = DnsSocket::new(stack);
 
@@ -125,8 +125,6 @@ pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_
     let response = http_req.send(&mut buffer).await.expect("Couldn't get a response");
 
     info!("Got response");
-    let res = response.body().read_to_end().await.unwrap();
-
-    let content = core::str::from_utf8(res).unwrap().to_owned();
-    content
+    let res = response.body().read_to_end().await.unwrap().to_owned();
+    res
 }

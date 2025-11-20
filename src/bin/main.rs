@@ -7,10 +7,12 @@
 )]
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
+
 use esp_alloc as _;
+
 use esp_bootloader_esp_idf::partitions;
 use esp_println::{self as _, println};
-use defmt::info;
+use defmt::{info, debug};
 use esp_backtrace as _;
 use embassy_executor::Spawner;
 use embassy_net::{
@@ -108,24 +110,13 @@ async fn main(spawner: Spawner) -> ! {
     
     let url: String = build_request_url();
     info!("Requesting from {}", url.as_str());
-    let result: String = access_website(stack, &url, tls).await;
-    info!("HTTP response {}", result.as_str());
+    let result: Vec<u8> = access_website(stack, &url, tls).await;
+    // debug!("HTTP response {:?}", core::str::from_utf8(result));
     // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
     // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
     
     // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
     println!("Route predictions: {:?}", route_predictions(result));
-    // match multi_stop {
-    //     Ok(_) => {
-    //         println!("Prediction: {}", multi_stop.unwrap().predictions[0].direction[0].prediction[0].minutes) 
-    //         }
-    //     Err(e) => {
-    //         let path = e.path();
-    //         println!("JSON parse error at {}: {}", path, e);
-    //         // e.g. "predictions[0].direction.prediction[2].seconds"
-    //     }
-    // }
-    // info!("Parsed data: {:?}", multi_stop);
     loop {}
 }
 
