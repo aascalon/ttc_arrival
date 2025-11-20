@@ -7,6 +7,7 @@
 )]
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use esp_alloc as _;
 use esp_bootloader_esp_idf::partitions;
 use esp_println::{self as _, println};
 use defmt::info;
@@ -29,55 +30,14 @@ use esp_wifi::{init, EspWifiController};
 mod networking;
 use networking::*;
 mod predictions;
-use predictions::build_request_url;
+use predictions::{build_request_url, route_predictions};
 use reqwless::{client::{HttpClient, TlsConfig}};
-
-use serde::{Deserialize};
-
-use serde_json::{from_str, Value};
-use serde_with::{OneOrMany, serde_as, formats::PreferMany};
 use smoltcp::socket::dns::QueryHandle;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MultiStopQuery {
-    predictions: Vec<Stop>,
-}
-
-#[serde_as]
-#[derive(Deserialize, Default, Debug)]
-#[serde(rename_all = "camelCase")]
-struct Stop {
-    route_title: String,
-
-    // some implementation of One or Many needed here 
-    #[serde_as(as = "OneOrMany<_, PreferMany>")]
-    #[serde(default)]
-    
-    direction: Vec<Direction>,
-
-    #[serde(default)]
-    dir_title_because_no_predictions: Option<String>,
-}
-
-#[serde_as]
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct Direction {
-    #[serde_as(as = "OneOrMany<_, PreferMany>")]
-    prediction: Vec<Prediction>,
-}
-#[derive(Deserialize, Default, Debug)]
-#[serde(rename_all = "camelCase")]
-struct Prediction {
-    #[serde(default)]
-    minutes: String,
-}
 // #[panic_handler]
 // fn panic(_: &core::panic::PanicInfo) -> ! {
 //     loop {}
 // }
-
 extern crate alloc;
 // This creates a default app-descriptor required by the esp-idf bootloader.
 // For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
@@ -98,6 +58,7 @@ macro_rules! mk_static {
 #[esp_hal_embassy::main]
 async fn main(spawner: Spawner) -> ! {
     // generator version: 1.0.0
+    
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
     // esp_alloc::heap_allocator!(#[ram(reclaimed)] size: 64 * 1024);
@@ -153,19 +114,17 @@ async fn main(spawner: Spawner) -> ! {
     // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
     
     // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
-    
-    let mut de = &mut serde_json::Deserializer::from_str(&result);
-    let multi_stop: Result<MultiStopQuery, _> = serde_path_to_error::deserialize(de);
-    match multi_stop {
-        Ok(_) => {
-            println!("Prediction: {}", multi_stop.unwrap().predictions[0].direction[0].prediction[0].minutes) 
-            }
-        Err(e) => {
-            let path = e.path();
-            println!("JSON parse error at {}: {}", path, e);
-            // e.g. "predictions[0].direction.prediction[2].seconds"
-        }
-    }
+    println!("Route predictions: {:?}", route_predictions(result));
+    // match multi_stop {
+    //     Ok(_) => {
+    //         println!("Prediction: {}", multi_stop.unwrap().predictions[0].direction[0].prediction[0].minutes) 
+    //         }
+    //     Err(e) => {
+    //         let path = e.path();
+    //         println!("JSON parse error at {}: {}", path, e);
+    //         // e.g. "predictions[0].direction.prediction[2].seconds"
+    //     }
+    // }
     // info!("Parsed data: {:?}", multi_stop);
     loop {}
 }
