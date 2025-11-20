@@ -3,7 +3,7 @@ edition      = "2024"
 name         = "get_req_test"
 rust-version = "1.88"
 version      = "0.1.0"
-default-run = "get_req_test'"
+default-run = "get_req_test"
 
 [[bin]]
 name = "get_req_test"

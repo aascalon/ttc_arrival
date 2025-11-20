@@ -90,7 +90,7 @@ pub async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
     runner.run().await
 }
 
-pub async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReference<'_>) -> String {
+pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_>) -> String {
     info!("Accesssing website...");
     let dns = DnsSocket::new(stack);
 
@@ -117,7 +117,7 @@ pub async fn access_website(stack: Stack<'_>, tls_seed: u64, tls_ref:TlsReferenc
     let mut http_req = client
         .request(
             reqwless::request::Method::GET,
-            "https://webservices.umoiq.com/service/publicJSONFeed?command=predictionsForMultiStops&a=ttc&stops=501|5899&stops=501|15686&stops=29|14799&stops=29|4031&stops=929|14799&stops=929|4031",
+            url,
         )
         .await
         .unwrap();

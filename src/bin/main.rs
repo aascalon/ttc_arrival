@@ -28,6 +28,8 @@ use esp_wifi::{init, EspWifiController};
 
 mod networking;
 use networking::*;
+mod predictions;
+use predictions::build_request_url;
 use reqwless::{client::{HttpClient, TlsConfig}};
 
 use serde::{Deserialize};
@@ -142,7 +144,10 @@ async fn main(spawner: Spawner) -> ! {
     spawner.spawn(net_task(runner)).ok();
 
     wait_for_connection(&stack).await;
-    let result: String = access_website(stack, tls_seed, tls).await;
+    
+    let url: String = build_request_url();
+    info!("Requesting from {}", url.as_str());
+    let result: String = access_website(stack, &url, tls).await;
     info!("HTTP response {}", result.as_str());
     // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
     // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
