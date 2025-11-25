@@ -20,7 +20,8 @@ use embassy_net::{
     dns::DnsSocket,
     tcp::client::{TcpClient, TcpClientState},
 };
-use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl};
+use embassy_time::{Duration, Ticker};
+use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, uart::{self, Uart}};
 use esp_hal::rng::Rng;
 use esp_hal::timer::timg::TimerGroup;
 use esp_wifi::wifi::{
@@ -36,6 +37,7 @@ use predictions::{build_request_url, route_predictions};
 use reqwless::{client::{HttpClient, TlsConfig}};
 use smoltcp::socket::dns::QueryHandle;
 
+const REQUEST_URL: &str = env!("REQUEST_URL");
 // #[panic_handler]
 // fn panic(_: &core::panic::PanicInfo) -> ! {
 //     loop {}
@@ -70,6 +72,7 @@ async fn main(spawner: Spawner) -> ! {
     use esp_hal::timer::systimer::SystemTimer;
     let systimer = SystemTimer::new(peripherals.SYSTIMER);
     esp_hal_embassy::init(systimer.alarm0);
+    info!("Embassy initialized!");
 
     let mut rng = Rng::new(peripherals.RNG);
     let tls = Tls::new(peripherals.SHA).expect("TLS::new with peripherals.SHA failed");
@@ -84,7 +87,12 @@ async fn main(spawner: Spawner) -> ! {
 
     let wifi_interface: WifiDevice<'_> = interfaces.sta;
 
-    info!("Embassy initialized!");
+    let mut uart = Uart::new(
+        peripherals.UART0,
+        esp_hal::uart::Config::default()).expect("Couldn't init UART")
+        .with_tx(peripherals.GPIO21);
+    info!("UART initialised!");
+
 
     // let radio_init = esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller");
 
@@ -108,8 +116,9 @@ async fn main(spawner: Spawner) -> ! {
 
     wait_for_connection(&stack).await;
     
-    let url: String = build_request_url();
-    info!("Requesting from {}", url.as_str());
+    let url: &str = REQUEST_URL; //build_request_url();
+    info!("Requesting from {}", url);
+    // spawner.spawn(get_information(url)).ok();
     let result: Vec<u8> = access_website(stack, &url, tls).await;
     // debug!("HTTP response {:?}", core::str::from_utf8(result));
     // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
@@ -121,3 +130,11 @@ async fn main(spawner: Spawner) -> ! {
 }
 
 
+// #[embassy_executor::task]
+// async fn get_information(url: &str) {
+//     let mut ticker = Ticker::every(Duration::from_secs(30));
+//     loop {
+//         foo();
+//         ticker.next().await;
+//     }
+// }
