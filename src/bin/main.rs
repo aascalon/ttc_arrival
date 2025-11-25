@@ -21,8 +21,9 @@ use embassy_net::{
     tcp::client::{TcpClient, TcpClientState},
 };
 use embassy_time::{Duration, Ticker};
-use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, uart::{self, Uart}};
+use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, rtc_cntl::sleep, uart::{self, Uart}};
 use esp_hal::rng::Rng;
+use esp_hal::peripherals::SHA;
 use esp_hal::timer::timg::TimerGroup;
 use esp_wifi::wifi::{
     ClientConfiguration, Configuration, WifiController, WifiDevice, WifiEvent, WifiState, ScanConfig
@@ -33,7 +34,7 @@ use esp_wifi::{init, EspWifiController};
 mod networking;
 use networking::*;
 mod predictions;
-use predictions::{build_request_url, route_predictions};
+use predictions::{route_predictions};
 use reqwless::{client::{HttpClient, TlsConfig}};
 use smoltcp::socket::dns::QueryHandle;
 
@@ -73,11 +74,9 @@ async fn main(spawner: Spawner) -> ! {
     let systimer = SystemTimer::new(peripherals.SYSTIMER);
     esp_hal_embassy::init(systimer.alarm0);
     info!("Embassy initialized!");
-
+    
     let mut rng = Rng::new(peripherals.RNG);
-    let tls = Tls::new(peripherals.SHA).expect("TLS::new with peripherals.SHA failed");
-    let tls = tls.reference();
-
+    
     let esp_wifi_ctrl = &*mk_static!(
         EspWifiController<'static>,
         init(timg0.timer0, rng.clone()).unwrap()
@@ -92,17 +91,17 @@ async fn main(spawner: Spawner) -> ! {
         esp_hal::uart::Config::default()).expect("Couldn't init UART")
         .with_tx(peripherals.GPIO21);
     info!("UART initialised!");
-
-
+    
+    
     // let radio_init = esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller");
-
-
+    
+    
     let net_seed = rng.random() as u64 | ((rng.random() as u64) << 32);
     let tls_seed = rng.random() as u64 | ((rng.random() as u64) << 32);
-
+    
     let dhcp_config = DhcpConfig::default();
     let config = embassy_net::Config::dhcpv4(dhcp_config);
-
+    
     // Init network stack
     let (stack, runner) = embassy_net::new(
         wifi_interface,
@@ -110,31 +109,39 @@ async fn main(spawner: Spawner) -> ! {
         mk_static!(StackResources<3>, StackResources::<3>::new()),
         net_seed,
     );
+    let tls:  Tls = Tls::new(peripherals.SHA).expect("TLS::new with peripherals.SHA failed");
+    let tls: &'static mut Tls<'static> = mk_static!(Tls<'static>, tls);
+    let url: &'static str = REQUEST_URL; //build_request_url();
 
     spawner.spawn(connection(controller)).ok();
     spawner.spawn(net_task(runner)).ok();
-
     wait_for_connection(&stack).await;
+
     
-    let url: &str = REQUEST_URL; //build_request_url();
-    info!("Requesting from {}", url);
+    spawner.spawn(get_information(stack, url, tls)).unwrap();
     // spawner.spawn(get_information(url)).ok();
-    let result: Vec<u8> = access_website(stack, &url, tls).await;
+    // let result: Vec<u8> = access_website(stack, &url, tls).await;
     // debug!("HTTP response {:?}", core::str::from_utf8(result));
     // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
     // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
     
     // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
-    println!("Route predictions: {:?}", route_predictions(result));
-    loop {}
+    // println!("Route predictions: {:?}", route_predictions(result));
+    loop {
+        embassy_time::Timer::after_secs(60).await;
+        
+    }
 }
 
 
-// #[embassy_executor::task]
-// async fn get_information(url: &str) {
-//     let mut ticker = Ticker::every(Duration::from_secs(30));
-//     loop {
-//         foo();
-//         ticker.next().await;
-//     }
-// }
+#[embassy_executor::task]
+async fn get_information(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static>, ) {
+    info!("task");
+    let tls_ref: TlsReference = tls.reference();
+    let mut ticker = Ticker::every(Duration::from_secs(10));
+    info!("Requesting from {}", url);
+    let result: Vec<u8> = access_website(stack, &url, tls_ref).await;
+    println!("Route predictions: {:?}", route_predictions(result));
+        // ticker.next().await;
+    
+}
