@@ -128,7 +128,7 @@ async fn main(spawner: Spawner) -> ! {
     // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
     // println!("Route predictions: {:?}", route_predictions(result));
     loop {
-        embassy_time::Timer::after_secs(60).await;
+        embassy_time::Timer::after_secs(3600).await;
         
     }
 }
@@ -137,11 +137,14 @@ async fn main(spawner: Spawner) -> ! {
 #[embassy_executor::task]
 async fn get_information(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static>, ) {
     info!("task");
-    let tls_ref: TlsReference = tls.reference();
-    let mut ticker = Ticker::every(Duration::from_secs(10));
-    info!("Requesting from {}", url);
-    let result: Vec<u8> = access_website(stack, &url, tls_ref).await;
-    println!("Route predictions: {:?}", route_predictions(result));
-        // ticker.next().await;
+    let mut ticker = Ticker::every(Duration::from_secs(60));
+    loop {
+        let tls_ref: TlsReference = tls.reference();
+        info!("Requesting from {}", url);
+        let result: Vec<u8> = access_website(stack, &url, tls_ref).await;
+        println!("Route predictions: {:?}", route_predictions(result));
+        ticker.next().await;
+        
+    }
     
 }
