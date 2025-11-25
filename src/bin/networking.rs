@@ -111,7 +111,7 @@ pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_
     // let mut client = HttpClient::new_with_tls(&tcp, &dns, tls);
     let mut client = HttpClient::new_with_tls(&tcp, &dns, tls);
     
-    let mut buffer = [0u8; 8192];
+    let mut buffer = [0u8; 16384];
     info!("Forming the request!");
     // TODO: form the URL programatcally
     let mut http_req = client
