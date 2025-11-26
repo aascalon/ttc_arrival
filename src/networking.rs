@@ -1,16 +1,13 @@
-#![no_std]
-#![no_main]
-use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, vec::Vec};
 use defmt::info;
-use embassy_net::{
-    DhcpConfig, Runner, Stack, StackResources,
+use embassy_net::{Runner, Stack,
     dns::DnsSocket,
     tcp::client::{TcpClient, TcpClientState},
 };
 use embassy_time::{Duration, Timer};
 use esp_backtrace as _;
 
-use esp_mbedtls::{Tls, TlsReference};
+use esp_mbedtls::{TlsReference};
 
 use esp_wifi::wifi::{
     ClientConfiguration, Configuration, WifiController, WifiDevice, WifiEvent, WifiState, ScanConfig
@@ -101,9 +98,9 @@ pub async fn access_website(stack: Stack<'_>, url: &str, tls_ref:TlsReference<'_
     let tls: TlsConfig<'_, _, _> = TlsConfig::new(
         reqwless::TlsVersion::Tls1_2, 
         reqwless::Certificates {
-            ca_chain: reqwless::X509::pem(concat!(include_str!("../../certs/umoiq.pem"),"\0").as_bytes()).ok(), 
-            certificate: reqwless::X509::pem(concat!(include_str!("../../certs/cert.pem"),"\0").as_bytes()).ok(), 
-            private_key: reqwless::X509::pem(concat!(include_str!("../../certs/key.pem"),"\0").as_bytes()).ok(), //This was the problem!!!!!!
+            ca_chain: reqwless::X509::pem(concat!(include_str!("../certs/umoiq.pem"),"\0").as_bytes()).ok(), 
+            certificate: reqwless::X509::pem(concat!(include_str!("../certs/cert.pem"),"\0").as_bytes()).ok(), 
+            private_key: reqwless::X509::pem(concat!(include_str!("../certs/key.pem"),"\0").as_bytes()).ok(), //This was the problem!!!!!!
             password: None,
         },
         tls_ref);

@@ -5,10 +5,6 @@ rust-version = "1.88"
 version      = "0.1.0"
 default-run = "get_req_test"
 
-[[bin]]
-name = "get_req_test"
-path = "./src/bin/main.rs"
-
 [dependencies]
 esp-hal = { version = "=1.0.0-rc.0", features = ["defmt", "esp32c3", "unstable"], optional = true }
 

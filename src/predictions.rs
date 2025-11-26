@@ -1,23 +1,12 @@
-#![no_std]
-#![no_main]
-
-
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::format;
-use defmt::info;
 use esp_backtrace as _;
 
 use serde::{Deserialize};
-use serde_json::{from_str, Value};
 use serde_with::{OneOrMany, serde_as, formats::PreferMany};
 
 extern crate alloc;
-// use esp_alloc::heap_allocator;
-const STOP_TAGS: &str = env!("STOP_TAGS");
-const ROUTE_TAGS: &str = env!("ROUTE_TAGS");
-const AGENCY: &str = env!("AGENCY");
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MultiStopQuery {
@@ -28,8 +17,6 @@ struct MultiStopQuery {
 #[derive(Deserialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 struct Stop {
-    route_title: String,
-
     // some implementation of One or Many needed here 
     #[serde_as(as = "OneOrMany<_, PreferMany>")]
     #[serde(default)]

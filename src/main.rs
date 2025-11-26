@@ -5,41 +5,32 @@
     reason = "mem::forget is generally not safe to do with esp_hal types, especially those \
     holding buffers for the duration of a data transfer."
 )]
-
+mod networking; 
+mod predictions;
 use core::str;
 
-use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 
 use esp_alloc as _;
 
-use esp_bootloader_esp_idf::partitions;
-use esp_println::{self as _, println};
-use defmt::{info, debug};
+use esp_println::{self as _};
+use defmt::{info};
 use esp_backtrace as _;
 use embassy_executor::Spawner;
 use embassy_net::{
-    DhcpConfig, Runner, Stack, StackResources,
-    dns::DnsSocket,
-    tcp::client::{TcpClient, TcpClientState},
+    DhcpConfig,  Stack, StackResources,
 };
 use embassy_time::{Duration, Ticker, Timer};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
-use esp_hal::{Blocking, DriverMode, clock::CpuClock, interrupt::software::SoftwareInterruptControl, peripherals, rtc_cntl::sleep, uart::{self, TxError, Uart}};
+use esp_hal::{Blocking, clock::CpuClock,uart::Uart};
 use esp_hal::rng::Rng;
-use esp_hal::peripherals::SHA;
 use esp_hal::timer::timg::TimerGroup;
-use esp_wifi::wifi::{
-    ClientConfiguration, Configuration, WifiController, WifiDevice, WifiEvent, WifiState, ScanConfig
-};
+use esp_wifi::wifi::WifiDevice;
 use esp_mbedtls::{Tls, TlsReference};
 use esp_wifi::{init, EspWifiController};
 
-mod networking;
-use networking::*;
-mod predictions;
-use predictions::{route_predictions};
-use reqwless::{client::{HttpClient, TlsConfig}};
-use smoltcp::socket::dns::QueryHandle;
+use crate::predictions::{route_predictions};
+use crate::networking::{connection, net_task, wait_for_connection, access_website};
 
 const REQUEST_URL: &str = env!("REQUEST_URL");
 static SHARED: Channel<CriticalSectionRawMutex, Vec<(String, String)>, 1> = Channel::new();
@@ -112,7 +103,6 @@ async fn main(spawner: Spawner) -> ! {
     
     
     let net_seed = rng.random() as u64 | ((rng.random() as u64) << 32);
-    let tls_seed = rng.random() as u64 | ((rng.random() as u64) << 32);
     
     let dhcp_config = DhcpConfig::default();
     let config = embassy_net::Config::dhcpv4(dhcp_config);
@@ -166,10 +156,10 @@ async fn send_prediction_packet(mut uart: Uart<'static, Blocking>) {
     loop {
         let predictions = SHARED.receive().await;
         for prediction in predictions {
-            uart.write(prediction.0.as_bytes());
-            uart.write(b"#"); //end of route naeme
-            uart.write(prediction.1.as_bytes());
-            uart.write(&[0x0A]); // newline to signify the end of a prediction
+            uart.write(prediction.0.as_bytes()).unwrap();
+            uart.write(b"#").unwrap(); //end of route naeme
+            uart.write(prediction.1.as_bytes()).unwrap();
+            uart.write(&[0x0A]).unwrap(); // newline to signify the end of a prediction
         }
     }
 }
