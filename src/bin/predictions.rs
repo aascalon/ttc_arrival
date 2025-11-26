@@ -11,6 +11,7 @@ use esp_backtrace as _;
 use serde::{Deserialize};
 use serde_json::{from_str, Value};
 use serde_with::{OneOrMany, serde_as, formats::PreferMany};
+
 extern crate alloc;
 // use esp_alloc::heap_allocator;
 const STOP_TAGS: &str = env!("STOP_TAGS");
@@ -56,32 +57,9 @@ struct Prediction {
 }
 
 
-
-// fn parse_environment_variable(csv_string: String) -> Vec<String> {
-//     let split_csv = csv_string.split(',').map(str::to_string).collect();
-//     split_csv
-// }
-
-// pub fn build_request_url() -> String {
-//     let mut url: String = String::from("https://webservices.umoiq.com/service/publicJSONFeed?command=predictionsForMultiStops&a=");
-//     url.push_str(AGENCY);
-
-//     let stops: Vec<String> = parse_environment_variable(STOP_TAGS.into());
-//     let routes: Vec<String> = parse_environment_variable(ROUTE_TAGS.into());
-//     if stops.len() != routes.len() {
-//         panic!("In a multi-stop query, the number of stop tags must equal the number of route tags");
-//     }
-//     else {
-//         for (index, route) in routes.into_iter().enumerate() {
-//             let stop_string: String = format!("&stops={}|{}", route, stops[index]);
-//             url.push_str(&stop_string);
-//         }
-//     }
-//    url
-// }
-
 pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
     let mut predictions: Vec<(String, String)> = Vec::new();
+    // let mut predictions: PredictionPacket; 
     let de = &mut serde_json::Deserializer::from_slice(&query_result);
     let multi_stop: Result<MultiStopQuery, _> = serde_path_to_error::deserialize(de);
 
@@ -109,7 +87,6 @@ pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
         Err(e) => {
             let path = e.path();
             panic!("JSON parse error at {}: {}", path, e);
-            // e.g. "predictions[0].direction.prediction[2].seconds"
         }
     }
     predictions

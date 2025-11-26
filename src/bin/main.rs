@@ -23,7 +23,8 @@ use embassy_net::{
     tcp::client::{TcpClient, TcpClientState},
 };
 use embassy_time::{Duration, Ticker, Timer};
-use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, rtc_cntl::sleep, uart::{self, TxError, Uart}};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
+use esp_hal::{Blocking, DriverMode, clock::CpuClock, interrupt::software::SoftwareInterruptControl, peripherals, rtc_cntl::sleep, uart::{self, TxError, Uart}};
 use esp_hal::rng::Rng;
 use esp_hal::peripherals::SHA;
 use esp_hal::timer::timg::TimerGroup;
@@ -41,6 +42,7 @@ use reqwless::{client::{HttpClient, TlsConfig}};
 use smoltcp::socket::dns::QueryHandle;
 
 const REQUEST_URL: &str = env!("REQUEST_URL");
+static SHARED: Channel<CriticalSectionRawMutex, Vec<(String, String)>, 1> = Channel::new();
 // #[panic_handler]
 // fn panic(_: &core::panic::PanicInfo) -> ! {
 //     loop {}
@@ -128,10 +130,12 @@ async fn main(spawner: Spawner) -> ! {
 
     spawner.spawn(connection(controller)).ok();
     spawner.spawn(net_task(runner)).ok();
+    
     wait_for_connection(&stack).await;
-
+    
     
     spawner.spawn(get_predictions(stack, url, tls)).unwrap();
+    spawner.spawn(send_prediction_packet(uart)).unwrap();
     loop {
         embassy_time::Timer::after_secs(3600).await;
         
@@ -140,24 +144,32 @@ async fn main(spawner: Spawner) -> ! {
 
 
 #[embassy_executor::task]
-async fn get_predictions(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static>, ) {
+async fn get_predictions(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static> ) {
     info!("task");
     let mut ticker: Ticker = Ticker::every(Duration::from_secs(60));
     loop {
         let tls_ref: TlsReference = tls.reference();
         info!("Requesting from {}", url);
         let result: Vec<u8> = access_website(stack, &url, tls_ref).await;  
-        
         // println!("Route predictions: {:?}", route_predictions(result));
-        
-        for prediction in result { 
+        SHARED.send(route_predictions(result)).await;
+
+        // for prediction in result { 
             
-        }
-        // ticker.next().await;
+        // }
+        ticker.next().await;
     }
     
 }
-
-fn send_prediction_packet(route: &str, minutes: &str) {
-    
+#[embassy_executor::task]
+async fn send_prediction_packet(mut uart: Uart<'static, Blocking>) {
+    loop {
+        let predictions = SHARED.receive().await;
+        for prediction in predictions {
+            uart.write(prediction.0.as_bytes());
+            uart.write(b"#"); //end of route naeme
+            uart.write(prediction.1.as_bytes());
+            uart.write(&[0x0A]); // newline to signify the end of a prediction
+        }
+    }
 }
