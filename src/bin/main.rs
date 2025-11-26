@@ -6,6 +6,8 @@
     holding buffers for the duration of a data transfer."
 )]
 
+use core::str;
+
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
 use esp_alloc as _;
@@ -20,8 +22,8 @@ use embassy_net::{
     dns::DnsSocket,
     tcp::client::{TcpClient, TcpClientState},
 };
-use embassy_time::{Duration, Ticker};
-use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, rtc_cntl::sleep, uart::{self, Uart}};
+use embassy_time::{Duration, Ticker, Timer};
+use esp_hal::{clock::CpuClock, interrupt::software::SoftwareInterruptControl, rtc_cntl::sleep, uart::{self, TxError, Uart}};
 use esp_hal::rng::Rng;
 use esp_hal::peripherals::SHA;
 use esp_hal::timer::timg::TimerGroup;
@@ -91,7 +93,18 @@ async fn main(spawner: Spawner) -> ! {
         esp_hal::uart::Config::default()).expect("Couldn't init UART")
         .with_tx(peripherals.GPIO21);
     info!("UART initialised!");
-    
+    Timer::after(Duration::from_secs(10)).await;
+    const MESSAGE: &[u8] = b"test message!";
+    let message_bytes = uart.write(&MESSAGE);
+    match message_bytes {
+        Ok(_) => {
+            info!("Sent {} bytes over UART", message_bytes);
+        }
+        Err(_) => {
+            info!("Couldn't send anything over UART");
+        }
+    }
+
     
     // let radio_init = esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller");
     
@@ -118,15 +131,7 @@ async fn main(spawner: Spawner) -> ! {
     wait_for_connection(&stack).await;
 
     
-    spawner.spawn(get_information(stack, url, tls)).unwrap();
-    // spawner.spawn(get_information(url)).ok();
-    // let result: Vec<u8> = access_website(stack, &url, tls).await;
-    // debug!("HTTP response {:?}", core::str::from_utf8(result));
-    // let parsed_string: Value = from_str(&result).expect("Couldn't parse rsponse");
-    // info!("Minute Prediction (raw version): {}", parsed_string["predictions"][1]["direction"]["prediction"][0]["minutes"].as_str().unwrap());
-    
-    // let multi_stop:  MultiStopQuery = serde_json::from_str(&result).expect("This should have a parsed JSON");
-    // println!("Route predictions: {:?}", route_predictions(result));
+    spawner.spawn(get_predictions(stack, url, tls)).unwrap();
     loop {
         embassy_time::Timer::after_secs(3600).await;
         
@@ -135,16 +140,24 @@ async fn main(spawner: Spawner) -> ! {
 
 
 #[embassy_executor::task]
-async fn get_information(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static>, ) {
+async fn get_predictions(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static>, ) {
     info!("task");
-    let mut ticker = Ticker::every(Duration::from_secs(60));
+    let mut ticker: Ticker = Ticker::every(Duration::from_secs(60));
     loop {
         let tls_ref: TlsReference = tls.reference();
         info!("Requesting from {}", url);
-        let result: Vec<u8> = access_website(stack, &url, tls_ref).await;
-        println!("Route predictions: {:?}", route_predictions(result));
-        ticker.next().await;
+        let result: Vec<u8> = access_website(stack, &url, tls_ref).await;  
         
+        // println!("Route predictions: {:?}", route_predictions(result));
+        
+        for prediction in result { 
+            
+        }
+        // ticker.next().await;
     }
+    
+}
+
+fn send_prediction_packet(route: &str, minutes: &str) {
     
 }
