@@ -9,10 +9,11 @@ mod networking;
 mod predictions;
 use core::str;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, string::ToString, vec::Vec, format, vec} ;
 
 use esp_alloc as _;
 
+use esp_mbedtls::io::Write;
 use esp_println::{self as _};
 use defmt::{info};
 use esp_backtrace as _;
@@ -21,9 +22,12 @@ use embassy_net::{
     DhcpConfig,  Stack, StackResources,
 };
 use embassy_time::{Duration, Ticker, Timer};
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::Channel};
+use core::cell::RefCell;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::Mutex;
 use esp_hal::{Blocking, clock::CpuClock,uart::Uart};
 use esp_hal::rng::Rng;
+use esp_hal::gpio::{Level, Output, OutputConfig, Io};
 use esp_hal::timer::timg::TimerGroup;
 use esp_wifi::wifi::WifiDevice;
 use esp_mbedtls::{Tls, TlsReference};
@@ -33,7 +37,14 @@ use crate::predictions::{route_predictions};
 use crate::networking::{connection, net_task, wait_for_connection, access_website};
 
 const REQUEST_URL: &str = env!("REQUEST_URL");
-static SHARED: Channel<CriticalSectionRawMutex, Vec<(String, String)>, 1> = Channel::new();
+const NUM_PREDICTIONS: u8 = 6;
+const FB_CLEAR: &[u8] = b"\xBB";
+const DISPLAY_WIDTH: u8 = 128;
+const DISPLAY_HEIGHT: u8 = 32;
+
+const PREDS_PER_FRAME: usize = 2;
+static PREDICTIONS: Mutex<CriticalSectionRawMutex, RefCell<Vec<(String, String)>>> =
+    Mutex::new(RefCell::new(Vec::new()));
 // #[panic_handler]
 // fn panic(_: &core::panic::PanicInfo) -> ! {
 //     loop {}
@@ -67,6 +78,10 @@ async fn main(spawner: Spawner) -> ! {
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     use esp_hal::timer::systimer::SystemTimer;
     let systimer = SystemTimer::new(peripherals.SYSTIMER);
+
+    let gpio_config = OutputConfig::default();
+    let mut fpga_reset= Output::new(peripherals.GPIO10, Level::High, gpio_config); // active high
+
     esp_hal_embassy::init(systimer.alarm0);
     info!("Embassy initialized!");
     
@@ -87,18 +102,13 @@ async fn main(spawner: Spawner) -> ! {
         .with_tx(peripherals.GPIO21);
     info!("UART initialised!");
     Timer::after(Duration::from_secs(10)).await;
-    const MESSAGE: &[u8] = b"test message!";
-    let message_bytes = uart.write(&MESSAGE);
-    match message_bytes {
-        Ok(_) => {
-            info!("Sent {} bytes over UART", message_bytes);
-        }
-        Err(_) => {
-            info!("Couldn't send anything over UART");
-        }
-    }
+    // let message_bytes = uart.write(&MESSAGE);
+    fpga_reset.set_low();
 
     
+    uart.write(&FB_CLEAR).unwrap();
+    uart.flush().unwrap();
+
     // let radio_init = esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller");
     
     
@@ -135,15 +145,15 @@ async fn main(spawner: Spawner) -> ! {
 
 #[embassy_executor::task]
 async fn get_predictions(stack: Stack<'static>, url: &'static str, tls: &'static mut Tls<'static> ) {
-    info!("task");
     let mut ticker: Ticker = Ticker::every(Duration::from_secs(60));
     loop {
         let tls_ref: TlsReference = tls.reference();
         info!("Requesting from {}", url);
         let result: Vec<u8> = access_website(stack, &url, tls_ref).await;  
-        // println!("Route predictions: {:?}", route_predictions(result));
-        SHARED.send(route_predictions(result)).await;
-
+        let new_predictions = route_predictions(result);
+        PREDICTIONS.lock(|cell| cell.replace(new_predictions));
+        // SHARED.send(route_predictions(result)).await;
+ 
         // for prediction in result { 
             
         // }
@@ -153,13 +163,80 @@ async fn get_predictions(stack: Stack<'static>, url: &'static str, tls: &'static
 }
 #[embassy_executor::task]
 async fn send_prediction_packet(mut uart: Uart<'static, Blocking>) {
+    let mut ticker: Ticker = Ticker::every(Duration::from_secs(5));
+    let mut frame_counter: u8 = 0;
     loop {
-        let predictions = SHARED.receive().await;
-        for prediction in predictions {
-            uart.write(prediction.0.as_bytes()).unwrap();
-            uart.write(b"#").unwrap(); //end of route naeme
-            uart.write(prediction.1.as_bytes()).unwrap();
-            uart.write(&[0x0A]).unwrap(); // newline to signify the end of a prediction
+        // let predictions = SHARED.receive().await;
+        let predictions = PREDICTIONS.lock(|cell| {
+            cell.borrow().clone()
+        });
+        let num_frames = predictions.len() / PREDS_PER_FRAME;
+        // let predictions : Vec<(String, String)> = vec![("AAAAAAAAAAAAA".to_string(), "BBBBBBBBBB".to_string())];
+        let mut start_y : u8 = 0;
+        let mut start_obj_index : u8 = 0;
+        let start_frame = frame_counter as usize * PREDS_PER_FRAME ;
+        if predictions.is_empty() { 
+            ticker.next().await;
+            continue;
         }
+        uart.write(&FB_CLEAR).unwrap();
+        let displayed_predictions : &[(String, String)] = &predictions[start_frame..start_frame + PREDS_PER_FRAME] ;
+
+
+        for prediction in displayed_predictions {
+
+            let (oam_packet, obj_index)  =  oam_packet_generator(start_obj_index, start_y, prediction.clone());
+            uart.write_all(oam_packet.as_slice()).unwrap();
+            uart.flush().unwrap();
+            start_y += 16;
+            start_obj_index += obj_index;
+        }
+        frame_counter += 1;
+        frame_counter %=  num_frames as u8;
+        ticker.next().await;
     }
+}
+
+fn oam_packet_generator(start_obj_index: u8, start_y : u8, prediction : (String, String)) -> (Vec<u8>, u8) { 
+    let mut oam_packet :Vec<u8> = Vec::new();
+    let mut obj_index: u8 = start_obj_index;
+    let mut y_write_pointer : u8 = start_y;
+    let mut x_size : u8;
+    let y_size : u8 = 8;
+    
+    for line in [&prediction.0, &prediction.1] {
+        let line_width: u8 = line.as_bytes().iter().map(|b| char_width(&[*b])).sum();
+        let mut x_write_pointer : u8 = DISPLAY_WIDTH.saturating_sub(line_width)/2;
+
+        for b in line.as_bytes() {
+            oam_packet.push(0xAA);
+            oam_packet.push(obj_index);
+            let tile_index: u16 = (*b as u16) * 48;
+            x_size = char_width(&[*b]);
+            // info!("{}", b);
+            oam_packet.extend_from_slice(&tile_index.to_be_bytes());
+            oam_packet.push(x_write_pointer);
+            oam_packet.push(y_write_pointer);
+            oam_packet.push(x_size);
+            oam_packet.push(y_size);
+            x_write_pointer += x_size;
+            obj_index += 1;
+            
+        }
+        y_write_pointer += y_size;
+    }
+
+    (oam_packet, obj_index)
+}
+
+fn char_width(character : &[u8]) -> u8 {
+    let width : u8 = match character {
+        b"f" | b"h" | b"j" | b"k" =>  5,
+        b"I" | b"1" =>  4,
+        b"l" =>  3,
+        b"i" =>  2,
+        _ =>  6,
+
+    };
+    width
 }
