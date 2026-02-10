@@ -43,7 +43,7 @@ struct Prediction {
     minutes: String,
 }
 
-
+// Returns vector of string tuples, where the first element is the route title, and the second is the minutes
 pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
     let mut predictions: Vec<(String, String)> = Vec::new();
     // let mut predictions: PredictionPacket; 
@@ -53,7 +53,7 @@ pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
     match multi_stop {
         Ok(_) => {
             let multi_stop = multi_stop.unwrap();
-            for  stop in multi_stop.predictions.into_iter() {
+            for stop in multi_stop.predictions.into_iter() {
 
                 let mut route_title = String::new();
                 let mut minutes = String::new();
@@ -63,7 +63,24 @@ pub fn route_predictions(query_result: Vec<u8>) -> Vec<(String, String)> {
                 }   
                 else {
                     route_title.push_str(&(stop.direction[0].title));
-                    minutes.push_str(&(stop.direction[0].prediction[0].minutes));
+                    let preds = &stop.direction[0].prediction;
+                    // TODO(human): Format `minutes` based on preds.len().
+                    match preds.as_slice() {
+                        [] => minutes.push_str("No predictions"),
+                        [first] => {
+                            minutes.push_str(&first.minutes);
+                            minutes.push_str("min");
+
+                        },
+                        [first, second,..] => {
+                            minutes.push_str(&first.minutes);
+                            minutes.push_str("min & ");
+                            minutes.push_str(&second.minutes);
+                            minutes.push_str("min");
+                        }
+                    }
+                    // preds could have 1, 2, or more entries. Each has a `.minutes` field (String).
+                    // Handle: 0 preds (defensive), 1 pred, and 2+ preds.
                 }
                 
                 predictions.push((extract_route_title(route_title), minutes))
@@ -86,7 +103,7 @@ fn extract_route_title(direction_title: String) -> String {
     let route_direction = &split_direction[0];
     let route_title = &split_direction[3];
     // First word is the direction
-    let route_title: String = format!("{route_num} {route_title} {route_direction}"); 
+    let route_title: String = format!("{route_num}-{route_title} {route_direction}"); 
     route_title
 }
 
